@@ -49,6 +49,11 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
 
 #if os(iOS)
     var interfaceOrientationObserver: NSObjectProtocol?
+
+    // LMA-2999: iOS 17+ AVCaptureDevice.RotationCoordinator and its KVO observation. A stored property
+    // cannot carry @available, so the coordinator is held as AnyObject and cast where it is used.
+    private var rotationCoordinator: AnyObject?
+    private var rotationObservation: NSKeyValueObservation?
 #endif
 
     private var stopped: Bool {
@@ -446,10 +451,18 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         captureSession!.addOutput(videoOutput)
         let deviceVideoOrientation = self.getVideoOrientation()
 
+#if os(iOS)
+        setupRotationCoordinator()
+#endif
+
         if let connection = videoOutput.connections.first {
+#if os(iOS)
+            applyVideoOrientation(to: connection, fallback: deviceVideoOrientation)
+#else
             if connection.isVideoOrientationSupported {
                 connection.videoOrientation = deviceVideoOrientation
             }
+#endif
 
             if position == .front && connection.isVideoMirroringSupported {
                 connection.isVideoMirrored = true
@@ -490,7 +503,17 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
 #if os(iOS)
                 // The height and width are swapped because the default video orientation for ios is landscape right, but mobile_scanner operates in portrait mode.
                 // When mobile_scanner is opened in landscape mode, the Dart code automatically swaps the width and height parameters back to match the correct orientation.
-                let size = ["width": Double(dimensions.height), "height": Double(dimensions.width)]
+                // LMA-2999: swap only when the buffer is really turned that way. The sensor buffer is portrait-shaped
+                // when the applied rotation is 90 or 270 degrees. Dart flips the size for a landscape interface, so the
+                // size reported here is the one for a portrait interface. For the usual iPhone camera mounting this is
+                // always a swap, exactly as before.
+                let appliedAngle = self.appliedRotationAngle(fallback: deviceVideoOrientation)
+                let bufferIsPortrait = appliedAngle == 90 || appliedAngle == 270
+                let interfaceIsLandscape = deviceVideoOrientation == .landscapeLeft || deviceVideoOrientation == .landscapeRight
+                let swapDimensions = bufferIsPortrait != interfaceIsLandscape
+                let size = swapDimensions
+                    ? ["width": Double(dimensions.height), "height": Double(dimensions.width)]
+                    : ["width": Double(dimensions.width), "height": Double(dimensions.height)]
 #else
                 let size = ["width": Double(dimensions.width), "height": Double(dimensions.height)]
 #endif
@@ -717,9 +740,88 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         let newVideoOrientation = getVideoOrientation()
 
         for connection in videoOutput.connections {
-            if connection.isVideoOrientationSupported {
-                connection.videoOrientation = newVideoOrientation
+            applyVideoOrientation(to: connection, fallback: newVideoOrientation)
+        }
+    }
+
+    /// LMA-2999: creates the iOS 17+ rotation coordinator for the active camera and keeps the connection in step
+    /// with it. The coordinator knows how this device's camera is mounted, which the plain interface-orientation
+    /// mapping does not (iPhone Duo). The preview angle is the one that follows the interface the layer is shown
+    /// in, like the mapping below does; the capture angle follows gravity, which would turn the picture on a
+    /// portrait-locked screen held sideways. A layer in the view hierarchy is required: without one the preview
+    /// angle is always 0. Before iOS 17, or with no window yet, nothing is created and the old mapping stays.
+    private func setupRotationCoordinator() {
+        removeRotationCoordinator()
+
+        guard #available(iOS 17.0, *), let device = device, let layer = rotationReferenceLayer() else {
+            return
+        }
+
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: layer)
+        rotationCoordinator = coordinator
+        // A fold may change the angle without any UIDevice orientation notification, so observe it directly.
+        rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] _, _ in
+            self?.updateVideoOrientationFromInterfaceOrientation()
+        }
+    }
+
+    /// Drops the coordinator and its observation. A new device always gets a new coordinator.
+    private func removeRotationCoordinator() {
+        rotationObservation?.invalidate()
+        rotationObservation = nil
+        rotationCoordinator = nil
+    }
+
+    /// The layer the preview is shown in: the Flutter root view, which also draws the camera texture.
+    private func rotationReferenceLayer() -> CALayer? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        return (windows.first(where: { $0.isKeyWindow }) ?? windows.first)?.rootViewController?.view.layer
+    }
+
+    /// The rotation angle from the coordinator in degrees (0, 90, 180 or 270), or nil when there is none.
+    private func coordinatorRotationAngle() -> CGFloat? {
+        guard #available(iOS 17.0, *),
+              let coordinator = rotationCoordinator as? AVCaptureDevice.RotationCoordinator else {
+            return nil
+        }
+
+        let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+        let quarterTurns = Int((angle / 90).rounded())
+        return CGFloat(((quarterTurns % 4) + 4) % 4 * 90)
+    }
+
+    /// The rotation angle that matches an AVCaptureVideoOrientation, as AVCaptureConnection defines the pairs.
+    private func legacyRotationAngle(for orientation: AVCaptureVideoOrientation) -> CGFloat {
+        switch orientation {
+        case .portrait: return 90
+        case .portraitUpsideDown: return 270
+        case .landscapeLeft: return 180
+        case .landscapeRight: return 0
+        @unknown default: return 90
+        }
+    }
+
+    /// The rotation angle in effect for the video connection: the coordinator's, else the old mapping's.
+    private func appliedRotationAngle(fallback: AVCaptureVideoOrientation) -> CGFloat {
+        return coordinatorRotationAngle() ?? legacyRotationAngle(for: fallback)
+    }
+
+    /// Turns a video connection: by the coordinator's angle on iOS 17+, else by the interface orientation.
+    private func applyVideoOrientation(to connection: AVCaptureConnection, fallback: AVCaptureVideoOrientation) {
+        if #available(iOS 17.0, *),
+           let angle = coordinatorRotationAngle(),
+           connection.isVideoRotationAngleSupported(angle) {
+            // Setting the angle rebuilds the capture pipeline for a data output, so skip when it already matches.
+            if connection.videoRotationAngle != angle {
+                connection.videoRotationAngle = angle
             }
+            return
+        }
+
+        if connection.isVideoOrientationSupported {
+            connection.videoOrientation = fallback
         }
     }
 #endif
@@ -843,6 +945,7 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
     private func releaseCamera() {
 #if os(iOS)
         removeInterfaceOrientationObserver()
+        removeRotationCoordinator()
 #endif
 
         if let captureSession = captureSession {
