@@ -41,6 +41,20 @@ class MobileScannerCameraSelector {
         let isSpecificLensRequest = requestedLens != nil
 
 #if os(iOS)
+        // LMA-3000: an external camera (a USB webcam on an iPad app running on a Mac, or a USB camera on an iPad)
+        // reports position .unspecified, so the built-in search below never sees it. Prefer it when one is
+        // connected, unless the caller asked for a specific built-in lens.
+        if #available(iOS 17.0, *), !isSpecificLensRequest {
+            let externalSession = AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.external],
+                mediaType: .video,
+                position: .unspecified
+            )
+            if let device = externalSession.devices.first {
+                return device
+            }
+        }
+
         if #available(iOS 13.0, *) {
             let deviceTypes: [AVCaptureDevice.DeviceType]
 
