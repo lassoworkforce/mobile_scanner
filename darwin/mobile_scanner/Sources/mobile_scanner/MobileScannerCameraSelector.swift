@@ -30,6 +30,16 @@ class MobileScannerCameraSelector {
         }
     }
 
+#if os(iOS)
+    /// `isSuspended` exists from iOS 14; the plugin's own deployment target is lower.
+    private static func isSuspended(_ device: AVCaptureDevice) -> Bool {
+        if #available(iOS 14.0, *) {
+            return device.isSuspended
+        }
+        return false
+    }
+#endif
+
     /// Select the appropriate camera based on position and lens type.
     ///
     /// - Parameters:
@@ -56,7 +66,7 @@ class MobileScannerCameraSelector {
             )
             // Lid closed means the built-in camera is suspended and shows nothing (measured on Mac16,8, 2026-11-30),
             // so a live camera wins over a suspended one.
-            if let live = externalSession.devices.first(where: { !$0.isSuspended }) {
+            if let live = externalSession.devices.first(where: { !isSuspended($0) }) {
                 return live
             }
             suspendedExternal = externalSession.devices.first
@@ -84,7 +94,7 @@ class MobileScannerCameraSelector {
             )
 
             if let device = discoverySession.devices.first {
-                return device.isSuspended ? (suspendedExternal ?? device) : device
+                return isSuspended(device) ? (suspendedExternal ?? device) : device
             }
 
             // Only use fallbacks for non-specific lens requests
@@ -95,7 +105,7 @@ class MobileScannerCameraSelector {
                     position: position
                 )
                 if let device = fallbackSession.devices.first {
-                    return device.isSuspended ? (suspendedExternal ?? device) : device
+                    return isSuspended(device) ? (suspendedExternal ?? device) : device
                 }
             }
         }
