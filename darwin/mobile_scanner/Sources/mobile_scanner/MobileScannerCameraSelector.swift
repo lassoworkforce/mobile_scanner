@@ -41,6 +41,9 @@ class MobileScannerCameraSelector {
         let isSpecificLensRequest = requestedLens != nil
 
 #if os(iOS)
+        // Set when connected external cameras exist but none is live; it is today's answer if nothing live is found.
+        var suspendedExternal: AVCaptureDevice?
+
         // LMA-3000: an external camera (a USB webcam on an iPad app running on a Mac, or a USB camera on an iPad)
         // reports position .unspecified, so the built-in search below never sees it. Prefer it when one is
         // connected, but only for a front request (the kiosk), so back-camera scanners keep the built-in camera,
@@ -51,9 +54,12 @@ class MobileScannerCameraSelector {
                 mediaType: .video,
                 position: .unspecified
             )
-            if let device = externalSession.devices.first {
-                return device
+            // Lid closed means the built-in camera is suspended and shows nothing (measured on Mac16,8, 2026-11-30),
+            // so a live camera wins over a suspended one.
+            if let live = externalSession.devices.first(where: { !$0.isSuspended }) {
+                return live
             }
+            suspendedExternal = externalSession.devices.first
         }
 
         if #available(iOS 13.0, *) {
@@ -78,7 +84,7 @@ class MobileScannerCameraSelector {
             )
 
             if let device = discoverySession.devices.first {
-                return device
+                return device.isSuspended ? (suspendedExternal ?? device) : device
             }
 
             // Only use fallbacks for non-specific lens requests
@@ -89,9 +95,13 @@ class MobileScannerCameraSelector {
                     position: position
                 )
                 if let device = fallbackSession.devices.first {
-                    return device
+                    return device.isSuspended ? (suspendedExternal ?? device) : device
                 }
             }
+        }
+
+        if let suspendedExternal = suspendedExternal {
+            return suspendedExternal
         }
 #else
         if #available(macOS 10.15, *) {
