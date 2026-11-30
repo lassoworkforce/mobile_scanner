@@ -753,7 +753,8 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
     private func setupRotationCoordinator() {
         removeRotationCoordinator()
 
-        guard #available(iOS 17.0, *), let device = device, let layer = rotationReferenceLayer() else {
+        // LMA-3000: measured, on an iPad app running on a Mac the coordinator gives 0 but the old mapping's 90 is what shows upright.
+        guard #available(iOS 17.0, *), !ProcessInfo.processInfo.isiOSAppOnMac, let device = device, let layer = rotationReferenceLayer() else {
             return
         }
 
