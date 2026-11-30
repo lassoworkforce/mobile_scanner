@@ -30,16 +30,6 @@ class MobileScannerCameraSelector {
         }
     }
 
-#if os(iOS)
-    /// `isSuspended` exists from iOS 14; the plugin's own deployment target is lower.
-    private static func isSuspended(_ device: AVCaptureDevice) -> Bool {
-        if #available(iOS 14.0, *) {
-            return device.isSuspended
-        }
-        return false
-    }
-#endif
-
     /// Select the appropriate camera based on position and lens type.
     ///
     /// - Parameters:
@@ -51,27 +41,6 @@ class MobileScannerCameraSelector {
         let isSpecificLensRequest = requestedLens != nil
 
 #if os(iOS)
-        // Set when connected external cameras exist but none is live; it is today's answer if nothing live is found.
-        var suspendedExternal: AVCaptureDevice?
-
-        // LMA-3000: an external camera (a USB webcam on an iPad app running on a Mac, or a USB camera on an iPad)
-        // reports position .unspecified, so the built-in search below never sees it. Prefer it when one is
-        // connected, but only for a front request (the kiosk), so back-camera scanners keep the built-in camera,
-        // and not when the caller asked for a specific built-in lens.
-        if #available(iOS 17.0, *), position == .front, !isSpecificLensRequest {
-            let externalSession = AVCaptureDevice.DiscoverySession(
-                deviceTypes: [.external],
-                mediaType: .video,
-                position: .unspecified
-            )
-            // Lid closed means the built-in camera is suspended and shows nothing (measured on Mac16,8, 2026-11-30),
-            // so a live camera wins over a suspended one.
-            if let live = externalSession.devices.first(where: { !isSuspended($0) }) {
-                return live
-            }
-            suspendedExternal = externalSession.devices.first
-        }
-
         if #available(iOS 13.0, *) {
             let deviceTypes: [AVCaptureDevice.DeviceType]
 
@@ -94,7 +63,7 @@ class MobileScannerCameraSelector {
             )
 
             if let device = discoverySession.devices.first {
-                return isSuspended(device) ? (suspendedExternal ?? device) : device
+                return device
             }
 
             // Only use fallbacks for non-specific lens requests
@@ -105,13 +74,9 @@ class MobileScannerCameraSelector {
                     position: position
                 )
                 if let device = fallbackSession.devices.first {
-                    return isSuspended(device) ? (suspendedExternal ?? device) : device
+                    return device
                 }
             }
-        }
-
-        if let suspendedExternal = suspendedExternal {
-            return suspendedExternal
         }
 #else
         if #available(macOS 10.15, *) {
