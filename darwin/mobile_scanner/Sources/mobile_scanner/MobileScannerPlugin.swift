@@ -90,7 +90,7 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         // LMA-3000: camera list changes, available without a running session.
         let camerasEvent = FlutterEventChannel(name:
                                             "dev.steenbakker.mobile_scanner/scanner/camerasChanged", binaryMessenger: messenger)
-        camerasEvent.setStreamHandler(CameraListStreamHandler())
+        camerasEvent.setStreamHandler(CameraListStreamHandler.shared)
 #endif
     }
     
@@ -113,6 +113,8 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
             getSupportedLenses(result)
         case "listCameras":
 #if os(iOS)
+            // The permission prompt may have been answered since the stream started: watch the cameras now listed.
+            CameraListStreamHandler.shared.rearm()
             result(MobileScannerCameraList.list())
 #else
             result(FlutterMethodNotImplemented)
@@ -421,6 +423,7 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         }
 
         if (device == nil) {
+            captureSession = nil
             result(FlutterError(code: MobileScannerErrorCodes.NO_CAMERA_ERROR,
                                 message: MobileScannerErrorCodes.NO_CAMERA_ERROR_MESSAGE,
                                 details: nil))
@@ -453,6 +456,8 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
             let input = try AVCaptureDeviceInput(device: device)
             
             if (!(captureSession!.canAddInput(input))) {
+                // LMA-3000: drop the half-built session and observers, or every later start reports "already started".
+                releaseCamera()
                 result(FlutterError(
                     code: MobileScannerErrorCodes.CAMERA_ERROR,
                     message: MobileScannerErrorCodes.CAMERA_ERROR_CAPTURE_SESSION_INPUT_OCCUPIED_MESSAGE,
@@ -462,6 +467,8 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
             
             captureSession!.addInput(input)
         } catch {
+            // LMA-3000: same cleanup as above.
+            releaseCamera()
             result(FlutterError(
                 code: MobileScannerErrorCodes.CAMERA_ERROR,
                 message: error.localizedDescription, details: nil))

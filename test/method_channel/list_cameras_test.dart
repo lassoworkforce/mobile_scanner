@@ -282,6 +282,54 @@ void main() {
   });
 
   group('start with a camera id', () {
+    test('a start that errors does not block a later start', () async {
+      var starts = 0;
+      messenger.setMockMethodCallHandler(platform.methodChannel, (call) async {
+        if (call.method ==
+            MethodChannelMobileScanner.kAuthorizationStateMethodName) {
+          return 1;
+        }
+        if (call.method == MethodChannelMobileScanner.kStartCameraMethodName) {
+          starts++;
+          if (starts == 1) {
+            throw PlatformException(code: 'MOBILE_SCANNER_GENERIC_ERROR');
+          }
+          return <String, Object?>{
+            'textureId': 7,
+            'size': <String, Object?>{'width': 1080.0, 'height': 1920.0},
+            'currentTorchState': -1,
+            'cameraDirection': 1,
+            'initialDeviceOrientation': 'PORTRAIT_UP',
+          };
+        }
+        return null;
+      });
+
+      const options = StartOptions(
+        cameraDirection: CameraFacing.back,
+        cameraLensType: CameraLensType.any,
+        cameraResolution: null,
+        detectionSpeed: DetectionSpeed.normal,
+        detectionTimeoutMs: 250,
+        formats: [],
+        returnImage: false,
+        torchEnabled: false,
+        invertImage: false,
+        autoZoom: false,
+        initialZoom: null,
+      );
+
+      await expectLater(
+        platform.start(options),
+        throwsA(isA<MobileScannerException>()),
+      );
+
+      final attributes = await platform.start(options);
+
+      expect(starts, 2);
+      expect(attributes.cameraDirection, CameraFacing.back);
+    });
+
     test(
       'sends the id to the platform and reports an external camera',
       () async {

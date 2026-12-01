@@ -64,6 +64,9 @@ enum MobileScannerCameraList {
 /// Sends the camera list whenever a camera is connected or disconnected, or a camera's `isSuspended` changes.
 /// It works without a capture session.
 class CameraListStreamHandler: NSObject, FlutterStreamHandler {
+    /// One handler, so `listCameras` can reach the active listener.
+    static let shared = CameraListStreamHandler()
+
     private var eventSink: FlutterEventSink?
     private var connectionObservers: [NSObjectProtocol] = []
     // Kept as AnyObject because NSKeyValueObservation of `isSuspended` is only valid from iOS 14.
@@ -96,6 +99,12 @@ class CameraListStreamHandler: NSObject, FlutterStreamHandler {
         eventSink = nil
         lastSent = []
         return nil
+    }
+
+    /// Called when the app lists cameras. On first launch the stream may have started before the permission prompt
+    /// was answered, so it watched no cameras; look again and send a change only if the list differs.
+    func rearm() {
+        refresh()
     }
 
     private func observeSuspension(of devices: [AVCaptureDevice]) {
