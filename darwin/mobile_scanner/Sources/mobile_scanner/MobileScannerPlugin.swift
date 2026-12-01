@@ -86,6 +86,11 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         let orientationEvent = FlutterEventChannel(name:
                                             "dev.steenbakker.mobile_scanner/scanner/deviceOrientation", binaryMessenger: messenger)
         orientationEvent.setStreamHandler(DeviceOrientationStreamHandler())
+
+        // LMA-3000: camera list changes, available without a running session.
+        let camerasEvent = FlutterEventChannel(name:
+                                            "dev.steenbakker.mobile_scanner/scanner/camerasChanged", binaryMessenger: messenger)
+        camerasEvent.setStreamHandler(CameraListStreamHandler())
 #endif
     }
     
@@ -106,6 +111,12 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
             toggleTorch(result)
         case "getSupportedLenses":
             getSupportedLenses(result)
+        case "listCameras":
+#if os(iOS)
+            result(MobileScannerCameraList.list())
+#else
+            result(FlutterMethodNotImplemented)
+#endif
         case "setScale":
             setScale(call, result)
         case "setFocus":
@@ -390,8 +401,24 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         position = AVCaptureDevice.Position.front
 #endif
 
-        // Open the camera device based on position and lens type
-        device = MobileScannerCameraSelector.selectCamera(position: position, lensType: lensType)
+        // LMA-3000: with a camera id, open exactly that device. Without one the selection below is unchanged.
+        if let cameraId = argReader.string(key: "cameraId") {
+            device = AVCaptureDevice(uniqueID: cameraId)
+
+            if let chosen = device {
+                position = chosen.position
+            } else {
+                // Drop the session created above, or the next start (for another id) reports "already started".
+                captureSession = nil
+                result(FlutterError(code: MobileScannerErrorCodes.CAMERA_NOT_FOUND_ERROR,
+                                    message: MobileScannerErrorCodes.CAMERA_NOT_FOUND_ERROR_MESSAGE,
+                                    details: nil))
+                return
+            }
+        } else {
+            // Open the camera device based on position and lens type
+            device = MobileScannerCameraSelector.selectCamera(position: position, lensType: lensType)
+        }
 
         if (device == nil) {
             result(FlutterError(code: MobileScannerErrorCodes.NO_CAMERA_ERROR,
@@ -521,12 +548,18 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
                 let answer: [String : Any?]
 
                 if let device = self.device {
-                    let cameraDirection: Int? = switch(device.position) {
+                    var cameraDirection: Int? = switch(device.position) {
                         case .back: 1
                         case .unspecified: nil
                         case .front: 0
                         @unknown default: nil
                     }
+#if os(iOS)
+                    // LMA-3000: an external camera reports its own direction, whatever position the system gives it.
+                    if #available(iOS 17.0, *), device.deviceType == .external {
+                        cameraDirection = 2
+                    }
+#endif
                     
                     answer = [
                         "textureId": self.textureId,

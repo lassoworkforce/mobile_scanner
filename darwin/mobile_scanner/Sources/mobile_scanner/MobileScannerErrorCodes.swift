@@ -20,6 +20,9 @@ struct MobileScannerErrorCodes {
     static let CAMERA_ERROR = "MOBILE_SCANNER_CAMERA_ERROR"
     // This error message is used when the active AVCaptureSession cannot add the camera video input.
     static let CAMERA_ERROR_CAPTURE_SESSION_INPUT_OCCUPIED_MESSAGE = "The camera video input could not be initialized."
+    // The camera id given to 'start' does not match any camera.
+    static let CAMERA_NOT_FOUND_ERROR = "MOBILE_SCANNER_CAMERA_NOT_FOUND"
+    static let CAMERA_NOT_FOUND_ERROR_MESSAGE = "No camera has the given id."
     static let GENERIC_ERROR = "MOBILE_SCANNER_GENERIC_ERROR"
     static let GENERIC_ERROR_MESSAGE = "An unknown error occurred."
     // This message is used with the 'GENERIC_ERROR' error code.
