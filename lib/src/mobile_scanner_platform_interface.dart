@@ -5,6 +5,7 @@ import 'package:mobile_scanner/src/enums/torch_state.dart';
 import 'package:mobile_scanner/src/method_channel/mobile_scanner_method_channel.dart';
 import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart';
 import 'package:mobile_scanner/src/objects/barcode_capture.dart';
+import 'package:mobile_scanner/src/objects/scanner_camera_info.dart';
 import 'package:mobile_scanner/src/objects/start_options.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -130,6 +131,24 @@ abstract class MobileScannerPlatform extends PlatformInterface {
   /// This method can be called before starting the scanner.
   Future<Set<CameraLensType>> getSupportedLenses() {
     throw UnimplementedError('getSupportedLenses() has not been implemented.');
+  }
+
+  /// List the cameras of the device.
+  ///
+  /// This can be called before starting the scanner, and while no scanner runs.
+  ///
+  /// Throws [UnimplementedError] on platforms that cannot list cameras.
+  Future<List<ScannerCameraInfo>> listCameras() {
+    throw UnimplementedError('listCameras() has not been implemented.');
+  }
+
+  /// The stream of camera list changes: a camera was connected or
+  /// disconnected, or started or stopped showing a picture.
+  ///
+  /// Each event is the full new list. The stream stays empty on platforms
+  /// that cannot list cameras.
+  Stream<List<ScannerCameraInfo>> get camerasChangedStream {
+    return const Stream<List<ScannerCameraInfo>>.empty();
   }
 
   /// Update the scan window to the given [window] rectangle.

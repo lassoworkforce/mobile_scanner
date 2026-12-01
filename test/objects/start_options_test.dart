@@ -228,5 +228,38 @@ void main() {
         expect(map['autoZoom'], testCase.autoZoom);
       }
     });
+
+    test('toMap sends cameraId only when one is set', () {
+      const without = StartOptions(
+        cameraDirection: CameraFacing.front,
+        cameraLensType: CameraLensType.any,
+        cameraResolution: null,
+        detectionSpeed: DetectionSpeed.normal,
+        detectionTimeoutMs: 250,
+        formats: [],
+        returnImage: false,
+        torchEnabled: false,
+        invertImage: false,
+        autoZoom: false,
+        initialZoom: null,
+      );
+      const withId = StartOptions(
+        cameraDirection: CameraFacing.front,
+        cameraLensType: CameraLensType.any,
+        cameraResolution: null,
+        detectionSpeed: DetectionSpeed.normal,
+        detectionTimeoutMs: 250,
+        formats: [],
+        returnImage: false,
+        torchEnabled: false,
+        invertImage: false,
+        autoZoom: false,
+        initialZoom: null,
+        cameraId: 'abc-123',
+      );
+
+      expect(without.toMap().containsKey('cameraId'), isFalse);
+      expect(withId.toMap()['cameraId'], 'abc-123');
+    });
   });
 }

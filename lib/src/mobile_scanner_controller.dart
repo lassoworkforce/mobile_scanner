@@ -19,6 +19,7 @@ import 'package:mobile_scanner/src/mobile_scanner_exception.dart';
 import 'package:mobile_scanner/src/mobile_scanner_platform_interface.dart';
 import 'package:mobile_scanner/src/objects/barcode_capture.dart';
 import 'package:mobile_scanner/src/objects/mobile_scanner_state.dart';
+import 'package:mobile_scanner/src/objects/scanner_camera_info.dart';
 import 'package:mobile_scanner/src/objects/start_options.dart';
 import 'package:mobile_scanner/src/objects/switch_camera_option.dart';
 
@@ -371,6 +372,11 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
   /// The [cameraLensType] can be used to specify the camera lens type.
   /// If this is null, this defaults to the [lensType] value.
   ///
+  /// The [cameraId] opens exactly that camera, as returned by [listCameras].
+  /// When it is set, the direction and lens type do not choose the camera.
+  /// An id that matches no camera throws a [MobileScannerException] with
+  /// [MobileScannerErrorCode.cameraNotFound]. Currently only supported on iOS.
+  ///
   /// Does nothing if the camera is already running.
   /// Upon calling this method, the necessary camera permission will be
   /// requested.
@@ -380,6 +386,7 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
   Future<void> start({
     CameraFacing? cameraDirection,
     CameraLensType? cameraLensType,
+    String? cameraId,
   }) async {
     if (_isDisposed) {
       throw MobileScannerException(
@@ -460,6 +467,7 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
       invertImage: invertImage,
       autoZoom: autoZoom,
       initialZoom: initialZoom,
+      cameraId: cameraId,
     );
 
     try {
@@ -738,6 +746,25 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
     }
 
     return MobileScannerPlatform.instance.getSupportedLenses();
+  }
+
+  /// List the cameras of the device.
+  ///
+  /// This works without a controller and while no scanner runs.
+  ///
+  /// Throws [UnimplementedError] on platforms that cannot list cameras
+  /// (everything but iOS).
+  static Future<List<ScannerCameraInfo>> listCameras() {
+    return MobileScannerPlatform.instance.listCameras();
+  }
+
+  /// The stream of camera list changes: a camera was connected or
+  /// disconnected, or started or stopped showing a picture.
+  ///
+  /// Each event is the full new list. It works while no scanner runs, and stays
+  /// empty on platforms that cannot list cameras.
+  static Stream<List<ScannerCameraInfo>> get camerasChanged {
+    return MobileScannerPlatform.instance.camerasChangedStream;
   }
 
   /// Dispose the controller.

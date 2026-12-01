@@ -16,6 +16,7 @@ import 'package:mobile_scanner/src/mobile_scanner_platform_interface.dart';
 import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart';
 import 'package:mobile_scanner/src/objects/barcode.dart';
 import 'package:mobile_scanner/src/objects/barcode_capture.dart';
+import 'package:mobile_scanner/src/objects/scanner_camera_info.dart';
 import 'package:mobile_scanner/src/objects/start_options.dart';
 import 'package:mobile_scanner/src/utils/parse_device_orientation_extension.dart';
 
@@ -91,6 +92,10 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
   @visibleForTesting
   static const String kGetSupportedLensesMethodName = 'getSupportedLenses';
 
+  /// The name of the method that lists the cameras.
+  @visibleForTesting
+  static const String kListCamerasMethodName = 'listCameras';
+
   /// The method channel used to interact with the native platform.
   @visibleForTesting
   final methodChannel = const MethodChannel(
@@ -103,6 +108,12 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
     'dev.steenbakker.mobile_scanner/scanner/deviceOrientation',
   );
 
+  /// The event channel that sends back camera list changes.
+  @visibleForTesting
+  final camerasChangedEventChannel = const EventChannel(
+    'dev.steenbakker.mobile_scanner/scanner/camerasChanged',
+  );
+
   /// The event channel that sends back scanned barcode events.
   @visibleForTesting
   final eventChannel = const EventChannel(
@@ -111,6 +122,7 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
 
   Stream<DeviceOrientation>? _deviceOrientationStream;
   Stream<Map<Object?, Object?>>? _eventsStream;
+  Stream<List<ScannerCameraInfo>>? _camerasChangedStream;
 
   /// Get the event stream of device orientation change events
   /// that come from the [deviceOrientationEventChannel].
@@ -252,6 +264,37 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
     return eventsStream
         .where((event) => event['name'] == kTorchStateEventName)
         .map((event) => TorchState.fromRawValue(event['data'] as int? ?? 0));
+  }
+
+  @override
+  Stream<List<ScannerCameraInfo>> get camerasChangedStream {
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      return const Stream<List<ScannerCameraInfo>>.empty();
+    }
+
+    return _camerasChangedStream ??= camerasChangedEventChannel
+        .receiveBroadcastStream()
+        .map(_parseCameras);
+  }
+
+  List<ScannerCameraInfo> _parseCameras(Object? cameras) {
+    return [
+      for (final camera in (cameras as List<Object?>? ?? const <Object?>[]))
+        ScannerCameraInfo.fromMap(camera! as Map<Object?, Object?>),
+    ];
+  }
+
+  @override
+  Future<List<ScannerCameraInfo>> listCameras() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      throw UnimplementedError('listCameras() is only implemented on iOS.');
+    }
+
+    final cameras = await methodChannel.invokeListMethod<Object?>(
+      kListCamerasMethodName,
+    );
+
+    return _parseCameras(cameras);
   }
 
   @override

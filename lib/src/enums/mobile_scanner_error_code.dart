@@ -4,6 +4,9 @@ import 'package:mobile_scanner/src/mobile_scanner_controller.dart';
 
 /// This enum defines the different error codes for the mobile scanner.
 enum MobileScannerErrorCode {
+  /// The camera with the id given to `start` does not exist (any more).
+  cameraNotFound,
+
   /// The controller was already started.
   ///
   /// The controller should be stopped using [MobileScannerController.stop],
@@ -178,6 +181,8 @@ enum MobileScannerErrorCode {
         MobileScannerErrorCode.controllerAlreadyInitialized,
       // In case no cameras are available, using the scanner is not supported.
       'MOBILE_SCANNER_NO_CAMERA_ERROR' => MobileScannerErrorCode.unsupported,
+      'MOBILE_SCANNER_CAMERA_NOT_FOUND' =>
+        MobileScannerErrorCode.cameraNotFound,
       'MOBILE_SCANNER_CAMERA_PERMISSION_DENIED' =>
         MobileScannerErrorCode.permissionDenied,
       _ => MobileScannerErrorCode.genericError,
@@ -188,6 +193,8 @@ enum MobileScannerErrorCode {
   /// [MobileScannerErrorCode].
   String get message {
     switch (this) {
+      case MobileScannerErrorCode.cameraNotFound:
+        return 'No camera has the given id.';
       case MobileScannerErrorCode.controllerUninitialized:
         return 'The MobileScannerController has not been initialized. '
             'Call start() before using it.';

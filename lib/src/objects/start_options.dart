@@ -20,10 +20,18 @@ class StartOptions {
     required this.invertImage,
     required this.autoZoom,
     required this.initialZoom,
+    this.cameraId,
   });
 
   /// The direction for the camera.
   final CameraFacing cameraDirection;
+
+  /// The id of the exact camera to open, as listed by
+  /// `MobileScannerController.listCameras`.
+  ///
+  /// When this is set, the [cameraDirection] and [cameraLensType] do not choose
+  /// the camera. Currently only supported on iOS.
+  final String? cameraId;
 
   /// The desired camera resolution for the scanner.
   final Size? cameraResolution;
@@ -87,6 +95,7 @@ class StartOptions {
       'invertImage': invertImage,
       'autoZoom': autoZoom,
       'initialZoom': initialZoom,
+      if (cameraId != null) 'cameraId': cameraId,
     };
   }
 }
