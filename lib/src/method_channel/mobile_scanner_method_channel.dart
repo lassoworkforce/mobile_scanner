@@ -306,6 +306,10 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
       throw UnimplementedError('listCameras() is only implemented on iOS.');
     }
 
+    // Without permission the system may report no cameras at all, which is not
+    // the same as a device with none. Ask first, and fail if it is refused.
+    await _requestCameraPermission();
+
     final cameras = await methodChannel.invokeListMethod<Object?>(
       kListCamerasMethodName,
     );

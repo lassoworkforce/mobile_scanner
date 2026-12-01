@@ -28,6 +28,10 @@ void main() {
   group('listCameras', () {
     test('maps each native camera to a ScannerCameraInfo', () async {
       messenger.setMockMethodCallHandler(platform.methodChannel, (call) async {
+        if (call.method ==
+            MethodChannelMobileScanner.kAuthorizationStateMethodName) {
+          return 1;
+        }
         if (call.method == MethodChannelMobileScanner.kListCamerasMethodName) {
           return [
             {
@@ -83,7 +87,11 @@ void main() {
     test('returns an empty list when the device has no cameras', () async {
       messenger.setMockMethodCallHandler(
         platform.methodChannel,
-        (call) async => <Object?>[],
+        (call) async =>
+            call.method ==
+                    MethodChannelMobileScanner.kAuthorizationStateMethodName
+                ? 1
+                : <Object?>[],
       );
 
       expect(await MobileScannerController.listCameras(), isEmpty);
@@ -105,6 +113,57 @@ void main() {
     });
   });
 
+  group('listCameras and the camera permission', () {
+    test(
+      'asks for permission when undecided, and lists after the answer',
+      () async {
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(platform.methodChannel, (
+          call,
+        ) async {
+          calls.add(call.method);
+          return switch (call.method) {
+            MethodChannelMobileScanner.kAuthorizationStateMethodName => 0,
+            MethodChannelMobileScanner.kRequestAuthorizationMethodName => true,
+            MethodChannelMobileScanner.kListCamerasMethodName => [
+              {'id': 'a', 'name': 'A', 'kind': 0, 'showsPicture': true},
+            ],
+            _ => null,
+          };
+        });
+
+        final cameras = await MobileScannerController.listCameras();
+
+        expect(calls, ['state', 'request', 'listCameras']);
+        expect(cameras.single.id, 'a');
+      },
+    );
+
+    test('a refused permission is an error, not an empty list', () async {
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(platform.methodChannel, (call) async {
+        calls.add(call.method);
+        return switch (call.method) {
+          MethodChannelMobileScanner.kAuthorizationStateMethodName => 2,
+          MethodChannelMobileScanner.kRequestAuthorizationMethodName => false,
+          _ => <Object?>[],
+        };
+      });
+
+      await expectLater(
+        MobileScannerController.listCameras(),
+        throwsA(
+          isA<MobileScannerException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            MobileScannerErrorCode.permissionDenied,
+          ),
+        ),
+      );
+      expect(calls, isNot(contains('listCameras')));
+    });
+  });
+
   group('one entry per physical camera', () {
     Map<String, Object?> camera(String id, String name, int kind) => {
       'id': id,
@@ -116,12 +175,16 @@ void main() {
     test('drops the second stream of a camera, in the list', () async {
       messenger.setMockMethodCallHandler(
         platform.methodChannel,
-        (call) async => [
-          camera('0x214', 'Aukey', 2),
-          camera('6C70-0001', 'MacBook Pro Camera', 0),
-          camera('0x214__2', 'Aukey', 2),
-          camera('6C70-0001__2', 'MacBook Pro Camera', 1),
-        ],
+        (call) async =>
+            call.method ==
+                    MethodChannelMobileScanner.kAuthorizationStateMethodName
+                ? 1
+                : [
+                  camera('0x214', 'Aukey', 2),
+                  camera('6C70-0001', 'MacBook Pro Camera', 0),
+                  camera('0x214__2', 'Aukey', 2),
+                  camera('6C70-0001__2', 'MacBook Pro Camera', 1),
+                ],
       );
 
       final cameras = await MobileScannerController.listCameras();
@@ -136,7 +199,11 @@ void main() {
     test('keeps a camera whose own id merely ends in __2', () async {
       messenger.setMockMethodCallHandler(
         platform.methodChannel,
-        (call) async => [camera('lonely__2', 'Odd', 2)],
+        (call) async =>
+            call.method ==
+                    MethodChannelMobileScanner.kAuthorizationStateMethodName
+                ? 1
+                : [camera('lonely__2', 'Odd', 2)],
       );
 
       final cameras = await MobileScannerController.listCameras();

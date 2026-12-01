@@ -752,6 +752,11 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
   ///
   /// This works without a controller and while no scanner runs.
   ///
+  /// Asks for the camera permission first when it was not decided yet, as the
+  /// system lists no cameras without it. Throws a [MobileScannerException] with
+  /// [MobileScannerErrorCode.permissionDenied] when it is refused, so that is
+  /// not mistaken for a device without cameras.
+  ///
   /// Throws [UnimplementedError] on platforms that cannot list cameras
   /// (everything but iOS).
   static Future<List<ScannerCameraInfo>> listCameras() {
