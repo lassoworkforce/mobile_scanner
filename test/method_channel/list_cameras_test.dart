@@ -105,6 +105,66 @@ void main() {
     });
   });
 
+  group('one entry per physical camera', () {
+    Map<String, Object?> camera(String id, String name, int kind) => {
+      'id': id,
+      'name': name,
+      'kind': kind,
+      'showsPicture': true,
+    };
+
+    test('drops the second stream of a camera, in the list', () async {
+      messenger.setMockMethodCallHandler(
+        platform.methodChannel,
+        (call) async => [
+          camera('0x214', 'Aukey', 2),
+          camera('6C70-0001', 'MacBook Pro Camera', 0),
+          camera('0x214__2', 'Aukey', 2),
+          camera('6C70-0001__2', 'MacBook Pro Camera', 1),
+        ],
+      );
+
+      final cameras = await MobileScannerController.listCameras();
+
+      expect(cameras.map((c) => c.id), ['0x214', '6C70-0001']);
+      expect(cameras.map((c) => c.kind), [
+        CameraFacing.external,
+        CameraFacing.front,
+      ]);
+    });
+
+    test('keeps a camera whose own id merely ends in __2', () async {
+      messenger.setMockMethodCallHandler(
+        platform.methodChannel,
+        (call) async => [camera('lonely__2', 'Odd', 2)],
+      );
+
+      final cameras = await MobileScannerController.listCameras();
+
+      expect(cameras.map((c) => c.id), ['lonely__2']);
+    });
+
+    test('follows the same rule in the change stream', () async {
+      messenger.setMockStreamHandler(
+        platform.camerasChangedEventChannel,
+        MockStreamHandler.inline(
+          onListen: (arguments, events) {
+            events
+              ..success([
+                camera('0x214', 'Aukey', 2),
+                camera('0x214__2', 'Aukey', 2),
+              ])
+              ..endOfStream();
+          },
+        ),
+      );
+
+      final lists = await MobileScannerController.camerasChanged.toList();
+
+      expect(lists.single.map((c) => c.id), ['0x214']);
+    });
+  });
+
   group('camerasChanged', () {
     test('delivers each new list as it is sent, with no session', () async {
       messenger.setMockStreamHandler(

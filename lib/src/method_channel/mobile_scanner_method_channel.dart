@@ -277,12 +277,28 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
         .map(_parseCameras);
   }
 
+  /// Parse the cameras the platform sent, with one entry per physical camera.
+  ///
+  /// An iPad app running on a Mac gets a second device for every camera: the
+  /// same camera as a second stream, with the id of the first plus `__2` (and
+  /// a back position). Measured on a Mac: both of an external webcam's ids
+  /// deliver frames. Only the first one is kept.
   List<ScannerCameraInfo> _parseCameras(Object? cameras) {
-    return [
+    final parsed = [
       for (final camera in (cameras as List<Object?>? ?? const <Object?>[]))
         ScannerCameraInfo.fromMap(camera! as Map<Object?, Object?>),
     ];
+    final ids = {for (final camera in parsed) camera.id};
+
+    return [
+      for (final camera in parsed)
+        if (!_secondaryStreamId.hasMatch(camera.id) ||
+            !ids.contains(camera.id.replaceFirst(_secondaryStreamId, '')))
+          camera,
+    ];
   }
+
+  static final RegExp _secondaryStreamId = RegExp(r'__\d+$');
 
   @override
   Future<List<ScannerCameraInfo>> listCameras() async {
